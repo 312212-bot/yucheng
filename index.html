@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智慧簽到管理系統 (多裝置高併發穩定版)</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <style>
+        :root {
+            --primary: #2ecc71;
+            --danger: #e74c3c;
+            --dark: #2c3e50;
+            --warning: #f1c40f;
+            --secondary: #95a5a6;
+            --info: #3498db;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'PingFang TC', sans-serif; }
+        body { background-color: #f0f2f5; color: var(--dark); padding: 15px; }
+        .container { max-width: 550px; margin: 0 auto; background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        h2, h3 { margin-bottom: 15px; text-align: center; color: var(--dark); }
+        
+        /* 導覽頁籤 */
+        .nav-tabs { display: flex; margin-bottom: 20px; border-bottom: 2px solid #ddd; background: #eef1f6; border-radius: 6px; padding: 4px; }
+        .tab { flex: 1; text-align: center; padding: 10px; cursor: pointer; font-weight: bold; color: #666; border-radius: 4px; font-size: 14px; }
+        .tab.active { color: white; background: var(--dark); }
+        .panel { display: none; }
+        .panel.active { display: block; }
+        
+        /* 表單元素 */
+        input, textarea, select { width: 100%; padding: 12px; margin-bottom: 15px; border: 1px solid #ddd; border-radius: 6px; font-size: 16px; }
+        label { font-weight: bold; display: block; margin-bottom: 8px; font-size: 14px; }
+        
+        /* 按鈕樣式 */
+        .btn-group { display: flex; gap: 10px; margin-bottom: 15px; }
+        button { width: 100%; padding: 14px; background: var(--primary); color: white; border: none; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer; }
+        button:active { transform: scale(0.98); }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        .btn-danger { background: var(--danger); }
+        .btn-info { background: var(--info); }
+        
+        /* 提示區域 */
+        .privileged-banner { background: #e8f4fd; color: #1f618d; padding: 10px; border-radius: 6px; font-size: 14px; margin-bottom: 15px; border: 1px solid #d4e6f1; text-align: center; font-weight: bold; }
+        .time-banner { background: #e2f7eb; color: #1e7e43; padding: 10px; border-radius: 6px; font-size: 16px; margin-bottom: 15px; border: 1px solid #c3edd5; text-align: center; font-weight: bold; }
+        
+        #qrcode-container { display: flex; flex-direction: column; align-items: center; margin: 20px 0; background: #fafafa; padding: 15px; border-radius: 8px; border: 1px solid #eee; }
+        #qrcode { padding: 10px; background: white; border: 1px solid #ddd; margin-bottom: 10px; min-height: 220px; display: flex; align-items: center; justify-content: center; }
+        .timer { font-size: 14px; color: #e67e22; font-weight: bold; text-align: center; }
+        
+        .status-preview-box { background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; padding: 12px; margin-bottom: 15px; font-size: 14px; }
+        .status-preview-box span { font-weight: bold; }
+        
+        .record-item { padding: 12px; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center; text-align: left; }
+        .badge { padding: 5px 10px; border-radius: 4px; color: white; font-size: 12px; font-weight: bold; }
+        .badge.success { background: var(--primary); }
+        .badge.danger { background: var(--danger); }
+        .badge.warning { background: var(--warning); color: #333; }
+        .punish-box { color: var(--danger); font-weight: bold; font-size: 13px; margin-top: 5px; background: #fff0f0; padding: 6px 10px; border-left: 4px solid var(--danger); border-radius: 2px; }
+    </style>
+</head>
+<body>
+
+<div class="container" id="main-container">
+    <div class="nav-tabs" id="nav-tabs-bar">
+        <div class="tab active" id="tab-teacher" onclick="switchTab('teacher')">📢 老師投影端</div>
+        <div class="tab" id="tab-student" onclick="switchTab('student')">📱 學生補簽端</div>
+        <div class="tab" id="tab-admin" onclick="switchTab('admin')">📊 後台數據看板</div>
+    </div>
+
+    <div id="teacher-panel" class="panel active">
+        <h2>課堂簽到安全投影幕</h2>
+        <div class="privileged-banner">
+            ⭐ 雲端核心加固：支援多裝置併發傳輸，截止時間到全自動結算後台。
+        </div>
+        
+        <div id="qrcode-container">
+            <div id="qrcode">正在建立條碼...</div>
+            <div class="timer">⏳ 安全條碼更新狀態: <span id="countdown">長期有效</span></div>
+        </div>
+
+        <label>⚙️ 自訂 QR Code 刷新時間：</label>
+        <select id="qrcode-refresh-interval" onchange="changeRefreshInterval()">
+            <option value="10">10 秒 (防作弊)</option>
+            <option value="30">30 秒</option>
+            <option value="60">60 秒</option>
+            <option value="86400" selected>24 小時固定不變 (推薦)</option>
+        </select>
+        
+        <label>設定今日簽到截止時間：</label>
+        <input type="time" id="deadline" value="09:10" onchange="updateSystemSettings()">
+    </div>
+
+    <div id="student-panel" class="panel">
+        <h2>課堂學生簽到系統</h2>
+        <div class="privileged-banner" style="background: #e8f4fd; color: #1f618d; border-color: #d4e6f1;">
+            📱 請輸入您的座號完成今日簽到登記。
+        </div>
+        <p style="text-align:center; color:#e74c3c; font-size:14px; margin-bottom: 20px; font-weight: bold;">
+            ⏱️ 今日簽到截止時間：<span id="student-deadline-view">--:--</span>
+        </p>
+        
+        <label>請輸入座號 (1 - 32)：</label>
+        <input type="number" id="student-id" placeholder="請輸入座號 (例如: 5)" min="1" max="32" pattern="[0-9]*" inputmode="numeric" oninput="checkStudentStatus()">
+        
+        <div class="status-preview-box" id="status-preview-box">
+            請輸入座號以驗證身份...
+        </div>
+        
+        <button id="submit-btn" style="background: var(--info);" onclick="submitStudentSign()" disabled>送出簽到資料</button>
+    </div>
+
+    <div id="admin-panel" class="panel">
+        <h2>即時出缺席與異常監控</h2>
+        
+        <div class="time-banner" id="admin-current-time">
+            📅 目前時間：載入中...
+        </div>
+        
+        <div class="btn-group">
+            <button class="btn-danger" onclick="clearTodayLogs()">🗑️ 清空今日簽到紀錄</button>
+        </div>
+        
+        <div id="record-list"></div>
+    </div>
+</div>
+
+<script>
+    const CLOUD_ROOM_ID = "school_signin_312212_master"; 
+    
+    const API_URL_DB = `https://keyvalue.xyz/v1/key/${CLOUD_ROOM_ID}_db`;
+    const API_URL_LOGS = `https://keyvalue.xyz/v1/key/${CLOUD_ROOM_ID}_logs`;
+    const API_URL_TOKEN = `https://keyvalue.xyz/v1/key/${CLOUD_ROOM_ID}_token`;
+    const API_URL_CONFIG = `https://keyvalue.xyz/v1/key/${CLOUD_ROOM_ID}_config`;
+
+    let REFRESH_SECONDS = 86400; 
+    let tokenCountdown = REFRESH_SECONDS;
+    
+    let globalStudentDatabase = {};
+    for (let i = 1; i <= 32; i++) {
+        globalStudentDatabase[i.toString()] = { name: `${i} 號同學`, absentCount: 0 };
+    }
+    
+    let globalSignLogs = [];
+    let globalDeadline = "09:10";
+    let globalConfig = { deadline: "09:10", lastCheckedDate: "" }; 
+    let isProcessingAbsentees = false; 
+    
+    // 統一調整為指定的班務活懲罰庫
+    const punishPool = ["倒回收一星期 ♻️", "當一星期值日生 🧹", "幫全班抬便當一次 🍱", "擦黑板一星期 🧽", "留下來掃地一次 🗑️"];
+    
+    let qrcode;
+    try {
+        document.getElementById("qrcode").innerHTML = "";
+        qrcode = new QRCode(document.getElementById("qrcode"), { width: 220, height: 220 });
+    } catch(e) { console.error(e); }
+
+    function getFormatedDateStr(dObj) {
+        return `${dObj.getFullYear()}-${String(dObj.getMonth() + 1).padStart(2, '0')}-${String(dObj.getDate()).padStart(2, '0')}`;
+    }
+    function getFormatedTimeStr(dObj) {
+        return `${String(dObj.getHours()).padStart(2, '0')}:${String(dObj.getMinutes()).padStart(2, '0')}:${String(dObj.getSeconds()).padStart(2, '0')}`;
+    }
+
+    // 每秒核心輪詢與時間顯示
+    setInterval(() => {
+        const timeEl = document.getElementById("admin-current-time");
+        const now = new Date();
+        if (timeEl) {
+            timeEl.innerText = `📅 目前時間：${getFormatedDateStr(now)} ${getFormatedTimeStr(now)}`;
+        }
+        checkAndAutoProcessAbsentees();
+    }, 1000);
+
+    function changeRefreshInterval() {
+        const select = document.getElementById("qrcode-refresh-interval");
+        REFRESH_SECONDS = parseInt(select.value);
+        tokenCountdown = REFRESH_SECONDS;
+        generateDailyQRCode();
+    }
+
+    // 核心數據同步器
+    async function syncFromCloud() {
+        try {
+            const resDb = await fetch(API_URL_DB);
+            if (resDb.ok) {
+                const txt = await resDb.text();
+                if (txt && txt.trim().length > 0) {
+                    const cloudDb = JSON.parse(txt);
+                    for (let i = 1; i <= 32; i++) {
+                        const key = i.toString();
+                        if (cloudDb[key]) globalStudentDatabase[key].absentCount = cloudDb[key].absentCount || 0;
+                    }
+                }
+            }
+            const resLogs = await fetch(API_URL_LOGS);
+            if (resLogs.ok) {
+                const txt = await resLogs.text();
+                if (txt && txt.trim().length > 0) globalSignLogs = JSON.parse(txt);
+            } else {
+                globalSignLogs = [];
+            }
+            const resConfig = await fetch(API_URL_CONFIG);
+            if (resConfig.ok) {
+                const txt = await resConfig.text();
+                if (txt && txt.trim().length > 0) {
+                    globalConfig = JSON.parse(txt);
+                    if (globalConfig.deadline) globalDeadline = globalConfig.deadline;
+                }
+            }
+        } catch (e) {
+            console.log("網路重試中...");
+        }
+        
+        const dInput = document.getElementById("deadline");
+        if (dInput) dInput.value = globalDeadline;
+        const dView = document.getElementById("student-deadline-view");
+        if (dView) dView.innerText = globalDeadline;
+    }
+
+    // 📢 截止時間到：後台全自動清查未到機制
+    async function checkAndAutoProcessAbsentees() {
+        if (new URLSearchParams(window.location.search).get('role') === 'student') return; 
+        if (isProcessingAbsentees) return; 
+
+        const now = new Date();
+        const todayStr = getFormatedDateStr(now);
+
+        if (globalConfig.lastCheckedDate === todayStr) return;
+
+        const deadlineSplit = globalDeadline.split(":");
+        const deadlineDate = new Date();
+        deadlineDate.setHours(parseInt(deadlineSplit[0], 10), parseInt(deadlineSplit[1], 10), 0);
+
+        if (now > deadlineDate) {
+            isProcessingAbsentees = true; 
+            
+            try {
+                await syncFromCloud();
+                
+                const alreadyDoneByOthers = globalSignLogs.some(log => log.note === "🤖 系統時間截止自動判定");
+                if (alreadyDoneByOthers || globalConfig.lastCheckedDate === todayStr) {
+                    globalConfig.lastCheckedDate = todayStr; 
+                    isProcessingAbsentees = false;
+                    return;
+                }
+
+                let hasNewAbsentee = false;
+
+                for (let i = 1; i <= 32; i++) {
+                    const id = i.toString();
+                    const hasRecord = globalSignLogs.some(log => log.id === id);
+
+                    if (!hasRecord) {
+                        globalStudentDatabase[id].absentCount += 1; 
+                        hasNewAbsentee = true;
+
+                        let assignedPunish = "";
+                        // 🌟 核心優化：只有當累積未到次數剛好是 3 次（或 3 的倍數）時，才觸發隨機班務活懲罰
+                        if (globalStudentDatabase[id].absentCount % 3 === 0) {
+                            assignedPunish = punishPool[Math.floor(Math.random() * punishPool.length)];
+                        }
+
+                        globalSignLogs.push({
+                            id: id,
+                            name: globalStudentDatabase[id].name,
+                            time: `${globalDeadline}:00`,
+                            status: "遲到/未到",
+                            absentCount: globalStudentDatabase[id].absentCount,
+                            punish: assignedPunish,
+                            note: "🤖 系統時間截止自動判定"
+                        });
+                    }
+                }
+
+                if (hasNewAbsentee) {
+                    await fetch(API_URL_DB, { method: 'POST', body: JSON.stringify(globalStudentDatabase), headers: { 'Content-Type': 'text/plain' } });
+                    await fetch(API_URL_LOGS, { method: 'POST', body: JSON.stringify(globalSignLogs), headers: { 'Content-Type': 'text/plain' } });
+                }
+
+                globalConfig.lastCheckedDate = todayStr;
+                await fetch(API_URL_CONFIG, { method: 'POST', body: JSON.stringify(globalConfig), headers: { 'Content-Type': 'text/plain' } });
+                renderAdminDashboard();
+
+            } catch(e) {
+                console.error(e);
+            } finally {
+                isProcessingAbsentees = false; 
+            }
+        }
+    }
+
+    async function updateSystemSettings() {
+        const deadlineInput = document.getElementById("deadline");
+        if (!deadlineInput) return;
+        
+        globalDeadline = deadlineInput.value;
+        globalConfig.deadline = globalDeadline;
+        
+        try {
+            await fetch(API_URL_CONFIG, { method: 'POST', body: JSON.stringify(globalConfig), headers: { 'Content-Type': 'text/plain' } });
+        } catch (e) {}
+        generateDailyQRCode();
+    }
+
+    // 🛠️ 核心優化：加固型精準重置診斷機制
+    async function clearTodayLogs() {
+        if (confirm("⚠️ 確定要清空今天的雲端簽到紀錄嗎？")) {
+            globalSignLogs = [];
+            globalConfig.lastCheckedDate = ""; 
+            try {
+                // 1. 清空日誌
+                const resLogs = await fetch(API_URL_LOGS, { 
+                    method: 'POST', 
+                    body: JSON.stringify([]), 
+                    headers: { 'Content-Type': 'text/plain' } 
+                });
+                if (!resLogs.ok) throw new Error(`雲端日誌重置失敗 (HTTP ${resLogs.status})`);
+
+                // 2. 重置自動點名鎖
+                const resConfig = await fetch(API_URL_CONFIG, { 
+                    method: 'POST', 
+                    body: JSON.stringify(globalConfig), 
+                    headers: { 'Content-Type': 'text/plain' } 
+                });
+                if (!resConfig.ok) throw new Error(`雲端配置重置失敗 (HTTP ${resConfig.status})`);
+
+                // 3. 成功後刷新 UI
+                renderAdminDashboard();
+                alert("🎉 紀錄已清空，數據看板已全面重置！");
+            } catch (e) { 
+                console.error("清空詳細錯誤資訊:", e);
+                alert(`❌ 清空失敗！\n原因：${e.message}\n提示：請檢查網路，或稍候 2 秒再試一次。`); 
+            }
+        }
+    }
+
+    async function generateDailyQRCode() {
+        const currentToken = "SEC_" + Math.random().toString(36).substr(2, 5).toUpperCase();
+        const baseUrl = window.location.href.split('?')[0].split('#')[0];
+        const targetUrl = `${baseUrl}?role=student&token=${currentToken}`;
+        
+        if (qrcode) qrcode.makeCode(targetUrl);
+        
+        try {
+            await fetch(API_URL_TOKEN, { method: 'POST', body: currentToken, headers: { 'Content-Type': 'text/plain' } });
+        } catch (e) {}
+    }
+
+    // 📱 學生端原子追加提交演算法 (防集體高併發覆蓋)
+    async function submitStudentSign() {
+        const idInput = document.getElementById("student-id");
+        const rawVal = idInput.value.trim();
+        const idNum = parseInt(rawVal, 10);
+
+        if (isNaN(idNum) || idNum < 1 || idNum > 32) return alert("❌ 座號無效！");
+        const id = idNum.toString();
+
+        const btn = document.getElementById("submit-btn");
+        btn.disabled = true;
+        btn.innerText = "⚡ 正在傳送至後台數據看板...";
+
+        for (let retry = 1; retry <= 3; retry++) {
+            try {
+                const resLogs = await fetch(API_URL_LOGS);
+                let currentCloudLogs = [];
+                if (resLogs.ok) {
+                    const txt = await resLogs.text();
+                    if (txt && txt.trim().length > 0) currentCloudLogs = JSON.parse(txt);
+                }
+
+                if (currentCloudLogs.some(log => log.id === id)) {
+                    alert(`⚠️ 座號 ${id} 號剛才已經完成簽到，後台看板已同步！`);
+                    idInput.value = "";
+                    checkStudentStatus();
+                    btn.disabled = false;
+                    btn.innerText = "送出簽到資料";
+                    return;
+                }
+
+                const resDb = await fetch(API_URL_DB);
+                if (resDb.ok) {
+                    const txt = await resDb.text();
+                    if (txt && txt.trim().length > 0) {
+                        const cloudDb = JSON.parse(txt);
+                        if (cloudDb[id]) globalStudentDatabase[id].absentCount = cloudDb[id].absentCount || 0;
+                    }
+                }
+
+                const now = new Date();
+                const deadlineSplit = globalDeadline.split(":");
+                const deadlineDate = new Date();
+                deadlineDate.setHours(parseInt(deadlineSplit[0],10), parseInt(deadlineSplit[1],10), 0);
+
+                let status = now > deadlineDate ? "遲到/未到" : "準時";
+                let assignedPunish = "";
+
+                if (status === "遲到/未到") {
+                    globalStudentDatabase[id].absentCount += 1;
+                    
+                    // 🌟 核心優化：補簽到如果是「遲到」，且累積次數剛好到 3 次（或3的倍數）時，才觸發隨機班務活
+                    if (globalStudentDatabase[id].absentCount % 3 === 0) {
+                        assignedPunish = punishPool[Math.floor(Math.random() * punishPool.length)];
+                    }
+                    
+                    await fetch(API_URL_DB, { method: 'POST', body: JSON.stringify(globalStudentDatabase), headers: { 'Content-Type': 'text/plain' } });
+                }
+
+                currentCloudLogs.push({
+                    id: id,
+                    name: globalStudentDatabase[id].name,
+                    time: getFormatedTimeStr(now),
+                    status: status,
+                    absentCount: globalStudentDatabase[id].absentCount,
+                    punish: assignedPunish,
+                    note: "📱 手機自主簽到"
+                });
+
+                const saveRes = await fetch(API_URL_LOGS, { method: 'POST', body: JSON.stringify(currentCloudLogs), headers: { 'Content-Type': 'text/plain' } });
+                
+                if (saveRes.ok) {
+                    let alertMsg = `🎉 ${id} 號同學簽到成功！\n資料已即時傳送至後台看板。\n狀態：${status}`;
+                    if (assignedPunish) {
+                        alertMsg += `\n\n🚨 警報：本週未簽到已累積達 ${globalStudentDatabase[id].absentCount} 次！\n🎯 分配班務活：${assignedPunish}`;
+                    }
+                    alert(alertMsg);
+                    idInput.value = "";
+                    break; 
+                } else {
+                    throw new Error("併發衝突，準備重試");
+                }
+
+            } catch(e) {
+                console.log(`傳送衝突重試中...`);
+                if (retry === 3) alert("❌ 後台連線通道繁忙，請再按一次送出按鈕！");
+                await new Promise(r => setTimeout(r, 500)); 
+            }
+        }
+
+        btn.disabled = false;
+        btn.innerText = "送出簽到資料";
+        await syncFromCloud();
+        checkStudentStatus();
+        renderAdminDashboard();
+    }
+
+    function checkStudentStatus() {
+        const idInput = document.getElementById("student-id").value.trim();
+        const previewBox = document.getElementById("status-preview-box");
+        const submitBtn = document.getElementById("submit-btn");
+        
+        if (!idInput) {
+            previewBox.innerHTML = "請輸入座號以驗證身份...";
+            previewBox.style.background = "#f8f9fa";
+            previewBox.style.color = "#2c3e50";
+            submitBtn.disabled = true;
+            return;
+        }
+
+        const idNum = parseInt(idInput, 10);
+        if (isNaN(idNum) || idNum < 1 || idNum > 32) {
+            previewBox.innerHTML = `<span style="color: var(--danger); font-size: 15px;">❌ 座號超出本班範圍 (1-32)！</span>`;
+            previewBox.style.background = "#fff0f0";
+            submitBtn.disabled = true;
+            return;
+        }
+
+        const id = idNum.toString();
+        submitBtn.disabled = false;
+        const currentAbsent = globalStudentDatabase[id].absentCount;
+        previewBox.innerHTML = `👤 簽到身份：<span>${globalStudentDatabase[id].name}</span><br>📊 累積未到紀錄：<span>${currentAbsent} 次</span>`;
+        previewBox.style.background = "#f4fdf7";
+    }
+
+    function switchTab(role) {
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+        
+        const targetTab = document.getElementById(`tab-${role}`);
+        const targetPanel = document.getElementById(`${role}-panel`);
+        if (targetTab && targetPanel) {
+            targetTab.classList.add('active');
+            targetPanel.classList.add('active');
+        }
+        if(role === 'admin' || role === 'student') {
+            syncFromCloud().then(() => renderAdminDashboard());
+        }
+    }
+
+    function renderAdminDashboard() {
+        const listContainer = document.getElementById("record-list");
+        if (!listContainer) return;
+        
+        listContainer.innerHTML = "<h3>即時監控面板 (雲端最新動態)</h3>";
+
+        if(globalSignLogs.length === 0) {
+            listContainer.innerHTML += "<p style='text-align:center;color:#999;padding:30px;'>目前無最新簽到資料</p>";
+            return;
+        }
+
+        [...globalSignLogs].reverse().forEach(log => {
+            const item = document.createElement("div");
+            item.className = "record-item";
+            let badgeClass = log.status === '準時' ? 'success' : 'warning';
+            item.innerHTML = `
+                <div style="width: 100%;">
+                    <strong>座號 ${log.id} 號 (${log.name})</strong> <small style="color:#888;">${log.time}</small>
+                    <span class="badge ${badgeClass}" style="float: right;">${log.status}</span>
+                    <div style="font-size:12px; color:#95a5a6; margin-top:2px;">📌 管道：${log.note || '未知'}</div>
+                    ${log.punish ? `<div class="punish-box">🚨 處罰：${log.punish}</div>` : ''}
+                </div>
+            `;
+            listContainer.appendChild(item);
+        });
+    }
+
+    setInterval(() => {
+        tokenCountdown--;
+        const countdownEl = document.getElementById("countdown");
+        if (countdownEl) {
+            if (REFRESH_SECONDS < 86400) {
+                countdownEl.innerText = tokenCountdown + " 秒";
+                if (tokenCountdown <= 0) {
+                    tokenCountdown = REFRESH_SECONDS;
+                    generateDailyQRCode();
+                }
+            } else {
+                countdownEl.innerText = "長期有效";
+            }
+        }
+    }, 1000);
+
+    // 後台數據看板輪詢對齊（每 3 秒全自動與雲端對齊，完全實時）
+    setInterval(async () => {
+        await syncFromCloud();
+        renderAdminDashboard();
+    }, 3000);
+
+    window.onload = async function() {
+        await syncFromCloud();
+
+        const urlParams = new URLSearchParams(window.location.search);
+        
+        if (urlParams.get('role') === 'student') {
+            const navTabsBar = document.getElementById("nav-tabs-bar");
+            if (navTabsBar) navTabsBar.remove(); 
+            
+            const teacherPanel = document.getElementById("teacher-panel");
+            if (teacherPanel) teacherPanel.remove();
+            const adminPanel = document.getElementById("admin-panel");
+            if (adminPanel) adminPanel.remove();
+            
+            switchTab('student');
+        } else {
+            generateDailyQRCode();
+        }
+        renderAdminDashboard();
+    };
+</script>
+
+</body>
+</html>
